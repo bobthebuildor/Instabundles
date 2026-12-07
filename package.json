@@ -1,5 +1,5 @@
 {
-  "name": "fanaticalism",
+  "name": "instabundles",
   "description": "A discord bot-scraper for game bundles.",
   "version": "1.0.0",
   "main": "dist/index.js",

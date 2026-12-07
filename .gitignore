@@ -1,0 +1,8 @@
+node_modules
+.env
+.vercel
+.DS_Store
+dist
+private
+last_cookie.txt
+bundlesite.htm

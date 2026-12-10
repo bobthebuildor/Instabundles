@@ -49,7 +49,7 @@ export interface TierPrice {
 }
 
 export interface TierBonusItem {
-  type: string;       // "Image", etc.
+  type: string;
   title: string;
   description?: string;
   thumbnailUrl?: string;

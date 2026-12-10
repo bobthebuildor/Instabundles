@@ -1,10 +1,12 @@
 import 'dotenv/config';
+import './discord/logger';
 import { startDiscordBot } from './discord/index';
 import { checkHumbleBooks, checkHumbleBundles, checkHumbleChoice} from './scrapers/humble';
 import { checkFanaticalBooks, checkFanaticalBundles } from './scrapers/fanatical';
 // import { checkGmgBundles } from './scrapers/gmg'; CURRENTLY BROKEN. FUCK GMG
 import { checkForExpiry } from './discord/notifier';
 import { checkDigiphileBundles } from './scrapers/digiphile';
+import { initLogger } from './discord/logger';
 
 async function runScraperCycle() {
   console.log(`[Cron] Started at ${new Date().toTimeString()}`);
@@ -99,6 +101,7 @@ function scheduleHumbleChoice() {
 
 async function main() {
   try {
+    initLogger();
     await startDiscordBot();
     console.log('[Startup] Checking Humble Choice...');
     await checkHumbleChoice(true);

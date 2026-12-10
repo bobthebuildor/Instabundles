@@ -4,16 +4,6 @@ import { handleRemindersCommand } from './commands/reminders';
 
 const isTestMode = process.argv.includes('--test');
 
-let killSwitch = false;
-
-export function isKillSwitchActive() {
-  return killSwitch;
-}
-
-export function setKillSwitch(active: boolean) {
-  killSwitch = active;
-}
-
 export const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,

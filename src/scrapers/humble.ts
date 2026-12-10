@@ -15,40 +15,6 @@ export async function checkHumbleChoice(verbose: boolean = false) {
     };
     const res = await fetch("https://www.humblebundle.com/membership", { headers });
     const html = await res.text();
-    const $ = cheerio.load(html);
-    
-    var scriptContent = "";
-    var choiceInfo: any[] | undefined;
-
-    // find and get the script containing info
-    $("script").each((_, element) => {
-        const text = $(element).html() || "";
-        if (text.includes("self.__next_f.push([1,")) {
-            const match = text.match(/self\.__next_f\.push\(\[\s*1\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\)/);
-            if (match) {
-            scriptContent += JSON.parse(match[1]);
-            }
-        }
-    });
-
-    // strip stupid chars from thingy
-    for (const line of scriptContent.split("\n")) {
-        if (!line.includes('"feedItems"')) continue;
-
-        const colonIndex = line.indexOf(":");
-        if (colonIndex === -1) continue;
-
-        const jsonPart = line.slice(colonIndex + 1); // strips "3f:"
-        const parsedLine = JSON.parse(jsonPart);     // -> ["$", "$L7d", "...", { feedItems: [...] }]
-
-        // find the object inside the array that holds feedItems
-        const propsObj = parsedLine.find((el: any) => el && typeof el === "object" && "feedItems" in el);
-        if (propsObj) {
-            choiceInfo = propsObj.subscriptionProducts  ;
-            break;
-        }
-    }
-
     const parsed = await parseHumbleChoice(html);
 
     if (parsed) {
@@ -230,7 +196,7 @@ export async function checkHumbleBundles() {
             console.log(`[Humble] New Bundle: ${parsed.name}`);
 
             // impact gen
-            let impactLink = await getImpactLink("humble", parsed.externalId);
+            let impactLink = await getImpactLink("humble", parsed.externalId, false, false);
             if (!impactLink && !isTestMode) { 
             impactLink = await generateImpactLink("humble", parsed.url, parsed.externalId); 
             if (impactLink && impactLink.length > 0) await insertImpactLink(parsed.externalId, impactLink, "humble", false);
@@ -362,7 +328,7 @@ export async function checkHumbleBooks() {
             console.log(`[Humble Books] New Bundle: ${parsed.name}`);
 
             // impact gen
-            let impactLink = await getImpactLink("humble", parsed.externalId);
+            let impactLink = await getImpactLink("humble", parsed.externalId, false, true);
             if (!impactLink && !isTestMode) { 
             impactLink = await generateImpactLink("humble", parsed.url, parsed.externalId); 
             if (impactLink && impactLink.length > 0) await insertImpactLink(parsed.externalId, impactLink, "humble", false);

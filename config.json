@@ -1,0 +1,11 @@
+{
+"interval": 610000,
+"test": false,
+"reminderHours": 24,
+"stores": {
+    "humble": { "name": "Humble Bundle", "color": "#cf392b", "allBundlesUrl": "https://humblebundleinc.sjv.io/dsc_allBundles", "bookBundlesUrl": "https://humblebundleinc.sjv.io/dsc_allBooks", "subdomain": "humblebundleinc" },
+    "fanatical": { "name": "Fanatical", "color": "#faa61a", "allBundlesUrl": "https://www.fanatical.com/en/bundle", "bookBundlesUrl": "https://www.fanatical.com/en/bundle/books", "subdomain": null },
+    "digiphile": { "name": "Digiphile", "color": "#90d5ff", "allBundlesUrl": "https://www.digiphile.co/collections?sourceId=thebundles&tenantId=thebundles", "bookBundlesUrl": null, "subdomain": null },
+    "gmg": { "name": "Green Man Gaming", "color": "#56c429", "allBundlesUrl": "https://greenmangaming.sjv.io/dsc_allBundles", "bookBundlesUrl": null, "subdomain": "greenmangaming"}
+}
+}

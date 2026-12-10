@@ -1,33 +1,31 @@
-import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, TextChannel, ForumChannel, ChannelType, ThreadChannel, WebhookClient, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, SectionBuilder, ThumbnailBuilder, MessageFlags } from "discord.js";
-import { client, isKillSwitchActive } from "./index";
-import { ParsedBundle } from "../types/bundle";
-import { getSubscribedChannels, getImpactLink, lookupImpactLink, updateBundleThreadId, getExpiringBundles, markBundleReminded, getReminderConfig, getBundleThreadId, getBundle } from "../db/bundles.repo"; 
+import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, TextChannel, ForumChannel, ChannelType, ThreadChannel, ContainerBuilder, TextDisplayBuilder, MediaGalleryBuilder, MediaGalleryItemBuilder, SeparatorBuilder, MessageFlags } from "discord.js";
+import { client } from "./index";
+import { ParsedBundle, ParsedBundleItem, Tier, TierPrice } from "../types/bundle";
+import { getSubscribedChannels, getImpactLink, updateBundleThreadId, getExpiringBundles, markBundleReminded, getReminderConfig, getBundleThreadId, getBundle } from "../db/bundles.repo"; 
 import { getSteamLink } from "../utils/steam";
 //import { sendBundleToTelegram } from '../utils/telegram';
-import util from 'util';
+import fs from 'node:fs';
+import path from 'node:path';
 
-const originalLog = console.log;
-const originalError = console.error;
-let logWebhook: WebhookClient | null = null;
+const configPath = path.join(__dirname, '..', '..', 'config.json');
+const rawStores = JSON.parse(fs.readFileSync(configPath, 'utf8')).stores;
 
-const STORE_CONFIG = {
-  humble: { name: "Humble Bundle", color: 0xcf392b, allBundlesUrl: "https://humblebundleinc.sjv.io/dsc_allBundles", bookBundlesUrl: "https://humblebundleinc.sjv.io/dsc_allBooks", subdomain: "humblebundleinc" },
-  fanatical: { name: "Fanatical", color: 0xfaa61a, allBundlesUrl: "https://www.fanatical.com/en/bundle", bookBundlesUrl: "https://www.fanatical.com/en/bundle/books", subdomain: null },
-  digiphile: { name: "Digiphile", color: 0x90d5ff, allBundlesUrl: "https://www.digiphile.co/collections?sourceId=thebundles&tenantId=thebundles", bookBundlesUrl: null, subdomain: null },
-  gmg: { name: "Green Man Gaming", color: 0x56c429, allBundlesUrl: "https://greenmangaming.sjv.io/dsc_allBundles", bookBundlesUrl: null, subdomain: "greenmangaming"}
-};
+const STORE_CONFIG = Object.fromEntries(
+  Object.entries(rawStores).map(([key, store]: [string, any]) => [
+    key,
+    {
+      ...store,
+      color: typeof store.color === 'string'
+        ? parseInt(store.color.replace(/^#|^0x/i, ''), 16)
+        : store.color,
+    },
+  ])
+);
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
   GBP: "£",
   EUR: "€",
   USD: "$",
-};
-
-const urlICONS = {
-  humble: `https://cdn.discordapp.com/emojis/${process.env.HUMBLE_ICON}.webp`, 
-  fanatical: `https://cdn.discordapp.com/emojis/${process.env.FANATICAL_ICON}.webp`,
-  digiphile: `https://cdn.discordapp.com/emojis/${process.env.DIGIPHILE_ICON}.webp`,
-  gmg: `https://cdn.discordapp.com/emojis/${process.env.GMG_ICON}.webp`
 };
 
 const ICONS = {
@@ -77,12 +75,7 @@ async function checkForumThreadExists(forum: ForumChannel, bundleName: string): 
 }
 
 export async function notifyNewBundle(bundle: ParsedBundle) {
-  if (isKillSwitchActive()) {
-    console.log(`[Notifier] Skipping notification for ${bundle.name} (Kill Switch Active)`);
-    return;
-  }
-
-  // Shorten title if it exceeds 100 characters (Discord limit for forum threads)
+  // shorten title if its above 100 char
   if (bundle.name.length >= 100) {
     bundle.name = bundle.name.substring(0, 96) + "...";
   }
@@ -93,27 +86,20 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
   let endDateText = "";
   if (bundle.endsAt) {
     const unixTime = Math.floor(bundle.endsAt.getTime() / 1000);
-    // <t:X:R> = "in 22 days", <t:X:f> = "Wednesday, February 4, 2026 9:00"
+    // r = relative (in xx days) || f = full (Wednesday, February 4, 2027, 8:00pm)
     endDateText = `Offer ends <t:${unixTime}:R> • <t:${unixTime}:f>`;
   }
 
-  // Prepare details embed early to add fields
   const detailsEmbed = new ContainerBuilder()
-    .setAccentColor(config.color) // .setFooter({ text: `${config.name}`, iconURL: `${merchantEmoji}`})
+    .setAccentColor(config.color)
 
-  const tiers = bundle.tiers as any[];
-  const hasTieredItems = tiers && tiers.some((t: any) => t.items && t.items.length > 0);
+  const tiers = bundle.tiers as Tier[];
+  const hasTieredItems = tiers && tiers.some((t: Tier) => t.items && t.items.length > 0);
   
-  // Resolve Steam Links for all items
-  if (bundle.type !== 'book' && bundle.store !== 'digiphile') {
-    await Promise.all(bundle.items.map(async (item) => {
-        if (!item.url) {
-            const steamUrl = await getSteamLink(item.name);
-            if (steamUrl) {
-                item.url = steamUrl;
-            }
-        }
-    }));
+  
+  // resolve steam Links for all items
+  if (bundle.type !== 'book' && bundle.type !== 'elearning' && bundle.store !== 'digiphile') {
+    await resolveSteamLinks(bundle.items);
   }
 
   if (hasTieredItems) {
@@ -130,7 +116,7 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
 
       let label = "";
       if (isCharity) {
-        label = `${t.name || "Charity Add-on"} (Optional)`
+        label = "Charity Add-on"
       } else {
          if (baseTierIndex == 1) label = "1st Tier";
          else if (baseTierIndex == 2) label = "2nd Tier";
@@ -139,8 +125,8 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
       }
 
       const prices = t.price
-        .filter((p: any) => ["GBP", "EUR", "USD"].includes(p.currency))
-        .map((p: any) => {
+        .filter((p: TierPrice) => ["GBP", "EUR", "USD"].includes(p.currency))
+        .map((p: TierPrice) => {
            const symbol = CURRENCY_SYMBOLS[p.currency] || p.currency;
             return `${symbol}${p.amount.toFixed(2)}`;
         })
@@ -165,7 +151,7 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
       if (bundle.type === 'book') {
           itemLines = formatBookItems(tierItems);
       } else {
-          itemLines = tierItems.map((item: any) => {
+          itemLines = tierItems.map((item: ParsedBundleItem) => {
               if (item.url) {
                   return `• [${item.name}](${item.url})`;
               } else {
@@ -197,8 +183,8 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
           fieldBody += `\n\n**Bonus:**`;
           for (const bonus of t.bonusItems) {
             fieldBody += bonus.contentUrl
-              ? `\n• [${bonus.name}](${bonus.contentUrl || bonus.thumbnailUrl})`
-              : `\n• ${bonus.name}`
+              ? `\n• [${bonus.title}](${bonus.contentUrl || bonus.thumbnailUrl})`
+              : `\n• ${bonus.title}`
           }
         }
 
@@ -245,7 +231,7 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
   }
 
   // 3. Items List String
-  // Only show the generic items list if we haven't already shown them in tiers
+  // only show the generic items list if we haven't already shown them in tiers
   if (!hasTieredItems) {
       const itemsList: string[] = [];
       for (const item of bundle.items) {
@@ -311,44 +297,12 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
   )
 
   // embed 1
-  let firstEmbedUrl = bundle.url;
-  const impactLink = await getImpactLink(bundle.store, bundle.externalId, bundle.isChoice);
-  let itExists: boolean;
-
-  if (impactLink) {
-    firstEmbedUrl = impactLink;
-    itExists = true;
-  } else if (bundle.store === "humble") { 
-    if (await lookupImpactLink(bundle.store, bundle.externalId, bundle.isChoice)) {
-      itExists = true;
-      if (bundle.isChoice) {
-          const nameParts = bundle.name.split(' ');
-          if (nameParts.length >= 2 && /^\d{4}$/.test(nameParts[1])) {
-              firstEmbedUrl = `https://humblebundleinc.sjv.io/dsc_${nameParts[0].toLowerCase()}-${nameParts[1]}Choice`;
-          }
-      } else {
-          firstEmbedUrl = "https://humblebundleinc.sjv.io/dsc_" + bundle.externalId.replace("_bundle", ""); 
-      }
-    } else {
-      firstEmbedUrl = bundle.url;
-    }
-  }
-  if (bundle.store === "gmg") { 
-    if (await lookupImpactLink(bundle.store, bundle.externalId, false)) {
-      itExists = true;
-      firstEmbedUrl = "https://greenmangaming.sjv.io/dsc_" + bundle.externalId;
-    } else {
-      firstEmbedUrl = bundle.url;
-    }
-   }
-  else if (bundle.store == "digiphile") {
-    firstEmbedUrl = bundle.url + "?sourceId=thebundles";
-  }
+  const { url: firstEmbedUrl, isAffiliate } = await resolveAffiliateUrl(bundle);
 
   const headerEmbed = new ContainerBuilder().setAccentColor(config.color)
 
   // main text
-  var firstEmbedText: string = `## **[${bundle.name}](${firstEmbedUrl})**\n${endDateText}`
+  let firstEmbedText: string = `## **[${bundle.name}](${firstEmbedUrl})**\n${endDateText}`
   if (bundle.headline) {firstEmbedText = `## **[${bundle.name}](${firstEmbedUrl})**\n*${bundle.headline}*\n${endDateText}`}
 
   headerEmbed.addTextDisplayComponents(
@@ -364,38 +318,32 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
   const row = new ActionRowBuilder<ButtonBuilder>();
   
   // 1. View Bundle
-  if (bundle.store === "humble" || bundle.store === "gmg" || bundle.store === "digiphile") {
-    const url = impactLink || firstEmbedUrl;
-    row.addComponents(
-      new ButtonBuilder()
-      .setLabel("View Bundle")
-      .setStyle(ButtonStyle.Link)
-      .setURL(url)
-    ); 
-  } else {
-    row.addComponents(
-      new ButtonBuilder()
-      .setLabel("View Bundle")
-      .setStyle(ButtonStyle.Link)
-      .setURL(bundle.url)
-    ); 
-  }
+  row.addComponents(
+    new ButtonBuilder()
+    .setLabel("View Bundle")
+    .setStyle(ButtonStyle.Link)
+    .setURL(firstEmbedUrl)
+  );
 
   let btnAllBundlesUrl: string = config.allBundlesUrl;
   if (bundle.type === "book" && config.bookBundlesUrl) { btnAllBundlesUrl = config.bookBundlesUrl; }
 
   // 2. All Bundles
-  row.addComponents(
-    new ButtonBuilder()
-        .setLabel("All Bundles")
-        .setStyle(ButtonStyle.Link)
-        .setURL(btnAllBundlesUrl)
-  );
+  if (btnAllBundlesUrl) {
+    row.addComponents(
+      new ButtonBuilder()
+          .setLabel("All Bundles")
+          .setStyle(ButtonStyle.Link)
+          .setURL(btnAllBundlesUrl)
+    );
+  }
 
   headerEmbed.addActionRowComponents(row)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent("-# By using these links, you support the server at no extra cost. Thank you!")
-    )
+
+  if (isAffiliate) {
+    headerEmbed.addTextDisplayComponents(
+        new TextDisplayBuilder().setContent("-# By using these links, you support the server at no extra cost. Thank you!"))
+  }
 
   // send to channels
   const platform = bundle.platform;
@@ -416,15 +364,15 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
       if (channel.type === ChannelType.GuildForum) { // send to forums as thread
         const forum = channel as ForumChannel;
         
-        const config = BUNDLE_CONFIG[platform as keyof typeof BUNDLE_CONFIG];
+        const platformConfig = BUNDLE_CONFIG[platform as keyof typeof BUNDLE_CONFIG];
         const tagIds = forum.availableTags
-          .filter(tag => config.tags.includes(tag.name))
+          .filter(tag => platformConfig.tags.includes(tag.name))
           .map(tag => tag.id);
         
         const existingThread = await checkForumThreadExists(forum, bundle.name); // does thread exist?
         
         if (existingThread) {
-          // Ensure DB is linked to this thread (Backfill fix)
+          // ensure db is linked to this thread
           await updateBundleThreadId(bundle.store, bundle.externalId, existingThread.id);
         }
 
@@ -456,11 +404,6 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
 }
 
 export async function checkForExpiry() {
-  if (isKillSwitchActive()) {
-    console.log(`[Notifier] Skipping reminder check (Kill Switch Active)`);
-    return;
-  }
-
   const hours = parseInt(process.env.REMINDER_HOURS || "24");
   const bundles = await getExpiringBundles(hours);
   console.log(`[Notifier] Found ${bundles.length} expiring bundles.`);
@@ -468,7 +411,6 @@ export async function checkForExpiry() {
   for (const bundle of bundles) {
     if (!bundle.threadId || bundle.threadId.length === 0) continue;
 
-    // Handle both single string (legacy) and array (new) just in case, though DB returns array now
     const threadIds = Array.isArray(bundle.threadId) ? bundle.threadId : [bundle.threadId];
 
     for (const tid of threadIds) {
@@ -476,7 +418,7 @@ export async function checkForExpiry() {
           const thread = await client.channels.fetch(tid) as ThreadChannel;
           if (!thread) continue;
 
-          const config = await getReminderConfig(thread.guildId);
+          const reminderConfig = await getReminderConfig(thread.guildId);
 
           const bundleInfo = await getBundle(bundle.store, bundle.externalId);
           if (!bundleInfo || !bundleInfo.endsAt) continue;
@@ -488,16 +430,16 @@ export async function checkForExpiry() {
                     .setDescription(`This bundle is ending <t:${unixTime}:R>!`)
                     .setColor(STORE_CONFIG[bundle.store as keyof typeof STORE_CONFIG].color);
 
-          await thread.send({ content: config.roleId ? `||<@&${config.roleId}>||` : undefined, embeds: [embed] });
+          await thread.send({ content: reminderConfig.roleId ? `||<@&${reminderConfig.roleId}>||` : undefined, embeds: [embed] });
 
-          if (config && config.channelId) {
-            const extraChannel = await client.channels.fetch(config.channelId) as TextChannel;
+          if (reminderConfig && reminderConfig.channelId) {
+            const extraChannel = await client.channels.fetch(reminderConfig.channelId) as TextChannel;
             if (extraChannel) {
                  const embed = new EmbedBuilder()
                     .setTitle(`Expiring: ${bundle.name}`)
                     .setDescription(`This bundle is ending soon!`)
-                    .setColor(0xFF0000);
-                 await extraChannel.send({ content: config.roleId ? `<@&${config.roleId}>` : undefined, embeds: [embed] });
+                    .setColor(STORE_CONFIG[bundle.store as keyof typeof STORE_CONFIG].color);
+                 await extraChannel.send({ content: reminderConfig.roleId ? `<@&${reminderConfig.roleId}>` : undefined, embeds: [embed] });
             }
           }
         } catch (error) {
@@ -509,19 +451,21 @@ export async function checkForExpiry() {
 }
 
 export async function notifyExtension(bundle: ParsedBundle, oldEndsAt: Date) {
+  if (!bundle.endsAt) return;
   const threadIds = await getBundleThreadId(bundle.store, bundle.externalId);
   if (!threadIds || threadIds.length === 0) return;
+
+  const unixTime = Math.floor(bundle.endsAt.getTime() / 1000);
+  const oldUnixTime = Math.floor(oldEndsAt.getTime() / 1000);
+  const embed = new EmbedBuilder()
+    .setTitle(`Extension: ${bundle.name}`)
+    .setDescription(`This bundle has been extended from <t:${oldUnixTime}:f> to <t:${unixTime}:f> (<t:${unixTime}:R>).`)
+    .setColor(STORE_CONFIG[bundle.store as keyof typeof STORE_CONFIG].color);
 
   for (const tid of threadIds) {
     try {
         const thread = await client.channels.fetch(tid) as ThreadChannel;
-        if (thread && bundle.endsAt) {
-            const unixTime = Math.floor(bundle.endsAt.getTime() / 1000);
-            const embed = new EmbedBuilder()
-                    .setTitle(`Extension: ${bundle.name}`)
-                    .setDescription(`This bundle's new end date is <t:${unixTime}:f> (<t:${unixTime}:R>).`)
-                    .setColor(STORE_CONFIG[bundle.store as keyof typeof STORE_CONFIG].color);
-
+        if (thread) {
           await thread.send({ embeds: [embed] });
         }
     } catch (error) {
@@ -530,51 +474,12 @@ export async function notifyExtension(bundle: ParsedBundle, oldEndsAt: Date) {
   }
 }
 
-if (process.env.LOG_WEBHOOK_URL) { // setup webhook
-  logWebhook = new WebhookClient({ url: process.env.LOG_WEBHOOK_URL });
-}
-
-function sendToWebhook(msg: string, isError: boolean = false) {
-  // process.stdout.write(`${msg}`);
-  if (msg.length >= 2000) {return;}
-
-  if (!logWebhook) {
-    process.stderr.write("[Logger] Error: No webhook in .env");
-    return;
-  }
-    if (!msg || msg.trim().length === 0) {
-    process.stderr.write("[Logger] Error: Empty message");
-    return;
-    }
-
-  const content = isError ? `**Error:** \`${msg}\`\n||@here||` : ` \`${msg}\``;
-  
-  logWebhook.send({ content }).catch(e => {
-    process.stdout.write(`[Logger Error] Failed to send to webhook: ${e.message}\n`);
-  });
-}
-
-console.log = function(...args) { // overrides console.log
-  originalLog.apply(console, args);
-  const msg = util.format(...args);
-  sendToWebhook(msg, false);
-};
-
-console.error = function(...args) { // overrides console.error
-  originalError.apply(console, args);
-  const msg = util.format(...args);
-  sendToWebhook(msg, true);
-};
-
-function formatBookItems(items: any[]): string[] {
+function formatBookItems(items: ParsedBundleItem[]): string[] {
     const lines: string[] = [];
     const seriesMap = new Map<string, { prefix: string, separator: string, volumes: number[] }>();
     
-    // Regex to capture "Name" + "Vol/Book/#" + "Number"
-    // Examples: "Saga Vol 1", "Saga Vol. 1", "Saga #1", "Saga Book 1"
     const seriesRegex = /^(.*?)(\s+(?:Vol\.?|Volume|#|Book|Part)\s*)(\d+)$/i;
 
-    // First pass: Identify series
     items.forEach((item) => {
         const match = item.name.match(seriesRegex);
         if (match) {
@@ -611,14 +516,41 @@ function formatBookItems(items: any[]): string[] {
             }
         }
 
-        if (!isGrouped) {
-             if (item.url) {
-                 lines.push(`• ${item.name}`);
-             } else {
-                 lines.push(`• ${item.name}`);
-             }
-        }
+        if (!isGrouped) { lines.push(`• ${item.name}`); }
     });
 
     return lines;
+}
+
+async function resolveSteamLinks(items: ParsedBundleItem[]): Promise<void> {
+  await Promise.all(
+    items.map(async (item) => {
+      if (!item.url) {
+        const steamUrl = await getSteamLink(item.name);
+        if (steamUrl) {
+          item.url = steamUrl;
+        }
+      }
+    })
+  );
+}
+
+async function resolveAffiliateUrl(bundle: ParsedBundle): Promise<{ url: string; isAffiliate: boolean }> {
+  const isBooks = bundle.type === "book";
+  const link = await getImpactLink(
+    bundle.store,
+    bundle.externalId,
+    bundle.isChoice,
+    isBooks
+  );
+
+  if (link) {
+    return { url: link, isAffiliate: true };
+  }
+
+  if (bundle.store === "digiphile") {
+    return { url: `${bundle.url}?sourceId=thebundles`, isAffiliate: false };
+  }
+
+  return { url: bundle.url, isAffiliate: false };
 }

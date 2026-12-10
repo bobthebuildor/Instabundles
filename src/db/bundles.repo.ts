@@ -33,20 +33,13 @@ export async function insertBundle(bundle: ParsedBundle) {
   );
 }
 
-export async function lookupImpactLink(store: string, externalId: string, isChoice: boolean = false, isBooks: boolean = false): Promise<boolean> {
-  const res = await pool.query(
-    "SELECT 1 FROM impact_links WHERE store = $1 AND external_id = $2 AND isChoice = $3 AND isBooks = $4",
-    [store, externalId, isChoice, isBooks]
-  );
-  return (res.rowCount ?? 0) > 0;
-}
-
 export async function getImpactLink(store: string, externalId: string, isChoice: boolean = false, isBooks: boolean = false): Promise<string | null> {
   const res = await pool.query(
-    "SELECT link FROM impact_links WHERE store = $1 AND external_id = $2 AND isChoice = $3 AND isBooks = $4",
+    "SELECT link FROM impact_links WHERE store = $1 AND external_id = $2 AND isChoice = $3 AND isBooks = $4 LIMIT 1",
     [store, externalId, isChoice, isBooks]
   );
-  return (res.rowCount ?? 0) > 0 ? res.rows[0].link : null;
+
+  return res.rows[0]?.link ?? null;
 }
 
 export async function insertImpactLink(externalId: string, link: string, store: string, isChoice: boolean = false, isBooks: boolean = false) {

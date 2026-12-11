@@ -1,9 +1,7 @@
 # Instabundles
 A Discord bot that notifies users of new Humble, Fanatical and other digital retailers' bundles.
 
-### if you're a hack club reviewer, I miss-clicked ship again and forgot to leave a message.
-### please dm me on slack (@bobby) and let me know if there's any console errors or anything on your end,
-### as it works fine for me
+### if you're a hack club reviewer, I miss-clicked ship again and forgot to leave a message. please dm me on slack (@bobby) and let me know if there's any console errors or anything on your end, as it works fine for me
 
 ![Example of the notification](./assets/demo.png)
 

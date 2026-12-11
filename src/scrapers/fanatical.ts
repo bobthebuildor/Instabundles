@@ -3,6 +3,11 @@ import { getBundle, getBundleThreadId, insertBundle } from "../db/bundles.repo";
 import { getSteamLink } from "../utils/steam";
 import { notifyNewBundle } from "../discord/notifier";
 import { ParsedBundle } from "../types/bundle";
+import fs from 'node:fs';
+import path from 'node:path';
+
+const configPath = path.join(__dirname, '..', '..', 'config.json');
+const config = JSON.parse(fs.readFileSync(configPath, 'utf8')).stores.fanatical;
 
 interface FanaticalResponse {
   pickandmix: Array<{
@@ -112,19 +117,15 @@ export async function checkFanaticalBooks() {
         continue;
       };
 
-      const ignoredCollections = ["Technology & Programming", "eLearning"];
-      if (b.collections?.some((c) => ignoredCollections.includes(c))) {
-        //console.log(`[Fanatical] Bundle ${b.slug} skipped due to ignored collection`);
-        continue;
+      if (config.skipFanaticalTechBooks == true) {
+        const ignoredCollections = ["Technology & Programming", "eLearning"];
+        if (b.collections?.some((c) => ignoredCollections.includes(c))) {
+          //console.log(`[Fanatical] Bundle ${b.slug} skipped due to ignored collection`);
+          continue;
+        }
       }
 
       const parsed = parseFanaticalBooks(b);
-
-      await Promise.all(parsed.items.map(async (item) => {
-        const steamUrl = await getSteamLink(item.name);
-        if (steamUrl) item.url = steamUrl;
-      }));
-
       await processParsedBundle(parsed);
     }
   } catch (error) {

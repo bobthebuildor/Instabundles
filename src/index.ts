@@ -12,13 +12,13 @@ async function runScraperCycle() {
   console.log(`[Cron] Started at ${new Date().toTimeString()}`);
   
   try {
-    await checkHumbleBundles();
-    await checkHumbleBooks();
-    await checkFanaticalBundles();
+    //await checkHumbleBundles();
+    //await checkHumbleBooks();
+    //await checkFanaticalBundles();
     await checkFanaticalBooks();
     // await checkGmgBundles(); CURRENTLY BROKEN. FUCK GMG
-    await checkDigiphileBundles();
-    await checkForExpiry();
+    //await checkDigiphileBundles();
+    //await checkForExpiry();
     console.log('[Cron] Cycle complete.');
   } catch (error) {
     console.error('[Cron] Critical error in scraper cycle:', error);

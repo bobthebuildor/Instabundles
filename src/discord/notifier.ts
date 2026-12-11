@@ -29,10 +29,10 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
 };
 
 const ICONS = {
-  humble: `<:humble:${process.env.HUMBLE_ICON}>`, 
-  fanatical: `<:fanatical:${process.env.FANATICAL_ICON}>`,
-  digiphile: `<:digiphile:${process.env.DIGIPHILE_ICON}>`,
-  gmg: `<:gmg:${process.env.GMG_ICON}>`
+  humble: `<:humble:${rawStores.humble.emoji}>`, 
+  fanatical: `<:fanatical:${rawStores.fanatical.emoji}>`,
+  digiphile: `<:digiphile:${rawStores.digiphile.emoji}>`,
+  gmg: `<:gmg:${rawStores.gmg.emoji}>`
 };
 
 const BUNDLE_CONFIG = {
@@ -395,7 +395,7 @@ export async function notifyNewBundle(bundle: ParsedBundle) {
         await updateBundleThreadId(bundle.store, bundle.externalId, message.id);
       }
 
-      //if (bundle.store == "humble") { await sendBundleToTelegram(bundle); } // send to telegarm if humble
+      //if (bundle.store == "humble" && !bundle.isChoice) { await sendBundleToTelegram(bundle); } // send to telegarm if humble
 
     } catch (error) {
       console.error(`Failed to send to channel ${channelId}`, error);

@@ -4,8 +4,6 @@ node_modules
 .DS_Store
 dist
 private
-last_cookie.txt
-bundlesite.htm
-bundlefromgames.json
 test.ts
 debug
+config.json
